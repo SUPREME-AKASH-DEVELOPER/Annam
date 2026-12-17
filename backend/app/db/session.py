@@ -5,9 +5,11 @@ a pooled connection without further changes.
 """
 from __future__ import annotations
 
+import os
 from typing import Iterator
 
 from sqlalchemy import create_engine, event
+from sqlalchemy.pool import NullPool
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -21,6 +23,20 @@ def _build_engine() -> Engine:
             echo=settings.sql_echo,
             future=True,
             connect_args={"check_same_thread": False},
+        )
+    if os.getenv("VERCEL"):
+        # A serverless invocation is its own short lived process, so a pool
+        # held in it is never reused and only takes a connection slot the
+        # next invocation needs. Postgres on a free tier runs out of those
+        # long before it runs out of anything else, so hand each request a
+        # fresh connection and close it. Point DATABASE_URL at the pooled
+        # endpoint (Neon offers one) to keep the handshake cheap.
+        return create_engine(
+            settings.database_url,
+            echo=settings.sql_echo,
+            future=True,
+            poolclass=NullPool,
+            pool_pre_ping=True,
         )
     return create_engine(
         settings.database_url,

@@ -88,6 +88,19 @@ export default function Feed() {
     };
   }, [load]);
 
+  // A serverless host cannot hold a WebSocket open, so on Vercel the socket
+  // above never connects. Rather than leave an NGO looking at a feed that
+  // quietly stops updating, fall back to polling whenever the socket is not
+  // live. On a host that does keep sockets (local, Docker, Render) `live`
+  // turns true within a second and this never runs.
+  useEffect(() => {
+    if (live) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") load();
+    }, 20000);
+    return () => window.clearInterval(timer);
+  }, [live, load]);
+
   async function book(listing: Listing) {
     setBooking(listing.id);
     setError(null);

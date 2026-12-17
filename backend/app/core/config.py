@@ -10,7 +10,8 @@ from functools import lru_cache
 from typing import List, Optional
 
 from pydantic import Field, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+from typing_extensions import Annotated
 
 
 class Settings(BaseSettings):
@@ -36,8 +37,12 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./annam.db"
     sql_echo: bool = False
 
+    # Set on a serverless host so POST /api/v1/jobs/cron can stand in for the
+    # in-process scheduler, which has no process to live in there.
+    cron_secret: Optional[str] = None
+
     # Networking
-    cors_origins: List[str] = Field(
+    cors_origins: Annotated[List[str], NoDecode] = Field(
         default_factory=lambda: [
             "http://localhost:5173",
             "http://127.0.0.1:5173",
@@ -46,7 +51,9 @@ class Settings(BaseSettings):
     )
 
     # Expiry engine thresholds, in days before the best before date
-    expiry_alert_days: List[int] = Field(default_factory=lambda: [3, 1, 0])
+    expiry_alert_days: Annotated[List[int], NoDecode] = Field(
+        default_factory=lambda: [3, 1, 0]
+    )
     # The in-process scheduler that runs the expiry sweep and nightly batch.
     # Switched off automatically in the test suite.
     enable_scheduler: bool = True
@@ -89,6 +96,15 @@ class Settings(BaseSettings):
     @field_validator("cors_origins", "expiry_alert_days", mode="before")
     @classmethod
     def _split_csv(cls, value):
+        """Accept `a,b,c` from the environment as well as a JSON list.
+
+        Both fields are annotated NoDecode because pydantic-settings parses a
+        list field as JSON *before* a before-validator runs, so without it
+        CORS_ORIGINS=https://one.example,https://two.example raised
+        SettingsError at import and the process never started. Every host
+        that configures CORS through a plain environment variable, Render
+        and Vercel included, depends on this.
+        """
         if isinstance(value, str):
             parts = [p.strip() for p in value.split(",") if p.strip()]
             return parts

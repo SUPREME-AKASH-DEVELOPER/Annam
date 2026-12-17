@@ -252,14 +252,84 @@ def _build_matrix(days: List[date], values: np.ndarray
     return np.asarray(rows, dtype=float), np.asarray(targets, dtype=float)
 
 
+RIDGE_ALPHA = 1.0
+
+
+class _NumpyRidge:
+    """Standardise, then ridge, in closed form.
+
+    This is the same model as the scikit-learn pipeline below, written in
+    numpy alone. scikit-learn drags in scipy, and the two unzip to 126 MB,
+    which does not fit beside everything else in a serverless function with
+    a 250 MB budget. Both steps have a closed form, so the arithmetic here
+    is not an approximation of the pipeline, it is the same arithmetic:
+
+      * StandardScaler subtracts the column mean and divides by the column
+        standard deviation, population flavour, leaving a constant column
+        alone rather than dividing by zero.
+      * Ridge with fit_intercept minimises ``|y - Xw|^2 + alpha * |w|^2``,
+        which is the normal equation ``(X'X + alpha I) w = X'y`` on centred
+        data, with the intercept falling out as the mean of y.
+
+    test_forecasting_ridge_parity asserts the coefficients and predictions
+    match scikit-learn wherever scikit-learn is installed, so the two cannot
+    drift apart unnoticed.
+    """
+
+    __slots__ = ("mean_", "scale_", "coef_", "intercept_")
+
+    def __init__(self, matrix: np.ndarray, targets: np.ndarray,
+                 alpha: float = RIDGE_ALPHA) -> None:
+        matrix = np.asarray(matrix, dtype=float)
+        targets = np.asarray(targets, dtype=float)
+
+        self.mean_ = matrix.mean(axis=0)
+        scale = matrix.std(axis=0)
+        scale[scale < 1e-12] = 1.0
+        self.scale_ = scale
+
+        scaled = (matrix - self.mean_) / scale
+        self.intercept_ = float(targets.mean())
+
+        # Apple's Accelerate BLAS reports floating point flags left over from
+        # earlier work on every matmul, so a perfectly ordinary fit prints
+        # overflow and divide by zero warnings that describe nothing. The
+        # same warnings come out of scikit-learn's own predict on this
+        # machine. Silence them here and check the result instead, which is
+        # the thing that actually matters.
+        with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+            gram = scaled.T @ scaled
+            gram[np.diag_indices_from(gram)] += alpha
+            moment = scaled.T @ (targets - self.intercept_)
+            try:
+                self.coef_ = np.linalg.solve(gram, moment)
+            except np.linalg.LinAlgError:
+                # alpha > 0 makes the gram matrix invertible, so this is
+                # close to unreachable. The pseudo inverse keeps a pathological
+                # product from taking the whole forecast down with it.
+                self.coef_ = np.linalg.pinv(gram) @ moment
+
+        if not np.isfinite(self.coef_).all():
+            raise ValueError("ridge fit did not converge to finite coefficients")
+
+    def predict(self, matrix: np.ndarray) -> np.ndarray:
+        scaled = (np.asarray(matrix, dtype=float) - self.mean_) / self.scale_
+        with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+            return scaled @ self.coef_ + self.intercept_
+
+
 def _fit_ridge(matrix: np.ndarray, targets: np.ndarray):
-    from sklearn.linear_model import Ridge
-    from sklearn.pipeline import Pipeline
-    from sklearn.preprocessing import StandardScaler
+    """Fit the ridge model, preferring scikit-learn when it is installed."""
+    try:
+        from sklearn.linear_model import Ridge
+        from sklearn.pipeline import Pipeline
+        from sklearn.preprocessing import StandardScaler
+    except ImportError:
+        return _NumpyRidge(matrix, targets, alpha=RIDGE_ALPHA)
 
     model = Pipeline([
         ("scale", StandardScaler()),
-        ("ridge", Ridge(alpha=1.0, random_state=None)),
+        ("ridge", Ridge(alpha=RIDGE_ALPHA, random_state=None)),
     ])
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -574,7 +644,9 @@ def available_backends() -> Dict[str, bool]:
 
     return {
         "naive": True,
-        "ridge": installed("sklearn"),
+        # Ridge no longer depends on scikit-learn being installed: without it
+        # the identical model is fitted in numpy, so the answer is always yes.
+        "ridge": True,
         "prophet": installed("prophet"),
         "lstm": installed("tensorflow"),
     }

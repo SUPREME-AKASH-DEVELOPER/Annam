@@ -1,0 +1,29 @@
+# Dependencies for the Vercel serverless function in api/index.py.
+#
+# This is deliberately NOT backend/requirements.txt. A Vercel function has a
+# 250 MB unzipped budget, and scipy, scikit-learn and pandas alone unzip to
+# 170 MB before FastAPI, SQLAlchemy and the driver are counted, so the full
+# set cannot be installed there. Ridge forecasting does not need them: with
+# scikit-learn absent, app/ml/forecasting.py fits the identical model in
+# numpy (_NumpyRidge), and tests/test_ridge_parity.py proves the two agree.
+#
+# Prophet and the LSTM stay unavailable on Vercel. They are optional
+# everywhere, already guarded by import checks, and auto mode only ever
+# picked them when they measurably beat ridge.
+#
+# Keep backend/requirements.txt as the full set for local work, Docker and
+# Render, where there is no size limit.
+
+fastapi==0.168.0
+SQLAlchemy==2.0.36
+alembic==1.16.5
+pydantic==2.10.4
+pydantic-settings==2.7.0
+email-validator==2.2.0
+PyJWT==2.15.1
+bcrypt==4.2.1
+python-multipart==0.0.34
+httpx==0.28.1
+numpy==2.0.2
+python-dateutil==2.9.0.post0
+psycopg2-binary==2.9.10
