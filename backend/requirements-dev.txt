@@ -1,0 +1,6 @@
+-r requirements.txt
+pytest==9.2.0
+pytest-asyncio==1.5.0
+
+# Browser based checks: accessibility, cross browser and the UI smoke test.
+playwright==1.60.0

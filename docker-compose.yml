@@ -1,0 +1,43 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: annam
+      POSTGRES_PASSWORD: annam
+      POSTGRES_DB: annam
+    volumes:
+      - annam_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U annam"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql+psycopg2://annam:annam@db:5432/annam
+      SECRET_KEY: ${SECRET_KEY:-development-only-change-me}
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      CORS_ORIGINS: http://localhost:5173,http://localhost:4173
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    command: >
+      sh -c "python -c 'import app.models; from app.db.base import Base; from app.db.session import engine; Base.metadata.create_all(engine)' &&
+             python -m scripts.seed || true &&
+             uvicorn app.main:app --host 0.0.0.0 --port 8000"
+
+  web:
+    build: ./frontend
+    depends_on:
+      - api
+    ports:
+      - "5173:5173"
+    environment:
+      VITE_API_PROXY: http://api:8000
+
+volumes:
+  annam_db:

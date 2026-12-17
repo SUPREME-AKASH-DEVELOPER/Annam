@@ -1,0 +1,5 @@
+# Heavier forecasting backends. Annam runs without them: the forecasting
+# service falls back to its built in ridge regression model and reports
+# which backend produced every forecast.
+prophet==1.1.6
+tensorflow==2.17.0

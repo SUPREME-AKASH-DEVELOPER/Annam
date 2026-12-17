@@ -1,0 +1,19 @@
+# Annam backend: core runtime. Python 3.11 or newer (3.12 in Docker and CI).
+fastapi==0.168.0
+uvicorn[standard]==0.34.0
+SQLAlchemy==2.0.36
+alembic==1.16.5
+pydantic==2.10.4
+pydantic-settings==2.7.0
+email-validator==2.2.0
+PyJWT==2.15.1
+bcrypt==4.2.1
+python-multipart==0.0.34
+httpx==0.28.1
+pandas==2.2.3
+numpy==2.0.2
+scikit-learn==1.5.2
+python-dateutil==2.9.0.post0
+
+# Optional, installed only when a PostgreSQL URL is used
+psycopg2-binary==2.9.10 ; platform_system != "Darwin" or python_version >= "3.10"

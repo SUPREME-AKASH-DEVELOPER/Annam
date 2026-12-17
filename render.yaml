@@ -1,0 +1,54 @@
+# Render blueprint for the API and its database.
+#
+#   New > Blueprint > this repository, then in the annam-api shell, once:
+#   alembic upgrade head && python -m scripts.seed
+#
+# The front end is deployed on Vercel from vercel.json. The annam-web static
+# service below is an optional all-on-Render fallback; delete it if Vercel
+# serves the front end.
+#
+# After the first deploy, set CORS_ORIGINS on annam-api to your Vercel
+# domains, comma separated, or the browser will block every API call.
+databases:
+  - name: annam-db
+    plan: free
+    databaseName: annam
+    user: annam
+
+services:
+  - type: web
+    name: annam-api
+    runtime: docker
+    plan: free
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: TZ
+        value: Asia/Kolkata
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: annam-db
+          property: connectionString
+      - key: CORS_ORIGINS
+        sync: false
+
+  - type: web
+    name: annam-web
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: VITE_API_URL
+        value: https://annam-api.onrender.com
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
